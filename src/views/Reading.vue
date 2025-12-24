@@ -261,7 +261,7 @@ import {
   getWorkDetail, 
   getChapters, 
   getChapterDetail, 
-  subscribeChapter as subscribeChapterApi,
+  subscribeChapter,
   getComments,
   addComment as addCommentApi,
   likeComment as likeCommentApi
@@ -514,7 +514,7 @@ export default {
       if (this.subscribing) return
       try {
         this.subscribing = true
-        const response = await subscribeChapterApi(this.workId, this.chapter.chapter_id)
+        const response = await subscribeChapter(this.workId, this.chapter.chapter_id)
         if (response.data && response.data.success) {
           const cost = response.data.cost || 0
           const successMessage = response.data.message || `订阅成功，消耗 ${cost} 点券`

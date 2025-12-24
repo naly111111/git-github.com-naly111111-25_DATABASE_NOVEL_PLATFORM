@@ -7,6 +7,7 @@ from .common import (
     # 工具函数
     _record_user_action,
     _record_recommendation_feedback,
+    _user_permission_allowed,
     connection,
     status,
     Response,
@@ -14,34 +15,6 @@ from .common import (
     permission_classes,
     json
 )
-
-def _user_permission_allowed(user_id, permission):
-    """检查用户是否具有特定权限"""
-    if not user_id or not permission:
-        return False
-    
-    with connection.cursor() as cursor:
-        cursor.execute("""
-            SELECT can_publish, can_subscribe, can_recharge, can_comment, can_vote
-            FROM user_permissions 
-            WHERE user_id = %s
-        """, [user_id])
-        
-        permission_row = cursor.fetchone()
-        if not permission_row:
-            # 如果没有权限记录，默认允许所有权限
-            return True
-            
-        permission_map = {
-            'can_publish': permission_row[0],
-            'can_subscribe': permission_row[1], 
-            'can_recharge': permission_row[2],
-            'can_comment': permission_row[3],
-            'can_vote': permission_row[4]
-        }
-        
-        return bool(permission_map.get(permission, True))
-
 
 @api_view(['GET'])
 @permission_classes([])
@@ -114,7 +87,7 @@ def get_works(request):
                     'cover_url': row[2],
                     'intro': row[3],
                     'status': row[4],
-                    'create_time': row[5].isoformat() if row[5] else None,
+                    'create_time': row[5].isoformat() if row[5] and hasattr(row[5], 'isoformat') else str(row[5]) if row[5] else None,
                     'author_name': row[6],
                     'category_name': row[7],
                     'read_count': int(row[8] or 0),
@@ -140,8 +113,9 @@ def create_work(request):
         with connection.cursor() as cursor:
             cursor.execute("""
                 INSERT INTO works (author_id, category_id, title, cover_url, intro, tags, status, is_signed, 
-                                 read_count, collect_count, vote_count, word_count, chapter_count, create_time, update_time)
-                VALUES (%s, %s, %s, %s, %s, %s, 0, 0, 0, 0, 0, 0, 0, NOW(), NOW())
+                                 read_count, collect_count, vote_count, word_count, chapter_count, 
+                                 unique_readers, total_subscription_income, create_time, update_time)
+                VALUES (%s, %s, %s, %s, %s, %s, 0, 0, 0, 0, 0, 0, 0, 0, 0, NOW(), NOW())
             """, [
                 user_id,
                 data.get('category_id'),
@@ -152,20 +126,7 @@ def create_work(request):
             ])
             
             work_id = cursor.lastrowid
-            detail = f"创建作品《{data.get('title') or ''}》"
-            _record_user_action(
-                user_id,
-                'create_work',
-                USER_ACTION_TARGET_WORK,
-                work_id,
-                detail=detail,
-                request=request,
-                extra={
-                    'title': data.get('title'),
-                    'category_id': data.get('category_id'),
-                    'tags': data.get('tags', [])
-                }
-            )
+            # 用户行为日志由触发器tr_work_insert自动记录
             return Response({'success': True, 'work_id': work_id})
             
     except Exception as e:
@@ -224,8 +185,8 @@ def get_my_works(request):
                     'collect_count': row[6] or 0,
                     'vote_count': row[7] or 0,
                     'category_name': row[8],
-                    'create_time': row[9].isoformat() if row[9] else None,
-                    'update_time': row[10].isoformat() if row[10] else None,
+                    'create_time': row[9].isoformat() if row[9] and hasattr(row[9], 'isoformat') else str(row[9]) if row[9] else None,
+                    'update_time': row[10].isoformat() if row[10] and hasattr(row[10], 'isoformat') else str(row[10]) if row[10] else None,
                     'subscription_income': subscription_income_value,
                     'subscription_count': subscription_count_value,
                     'unique_readers': unique_readers_value
@@ -325,8 +286,8 @@ def get_work_detail(request, work_id):
                 'read_count': int(work_data[7] or 0),
                 'collect_count': int(work_data[8] or 0),
                 'vote_count': int(work_data[9] or 0),
-                'create_time': work_data[10].isoformat() if work_data[10] else None,
-                'update_time': work_data[11].isoformat() if work_data[11] else None,
+                'create_time': work_data[10].isoformat() if work_data[10] and hasattr(work_data[10], 'isoformat') else str(work_data[10]) if work_data[10] else None,
+                'update_time': work_data[11].isoformat() if work_data[11] and hasattr(work_data[11], 'isoformat') else str(work_data[11]) if work_data[11] else None,
                 'category_name': category_name,
                 'author_id': author_id,
                 'author_name': author_name,
@@ -506,7 +467,7 @@ def get_work_detail(request, work_id):
                         work_id,
                         FEEDBACK_EVENT_VIEW,
                         weight_delta=1.0,
-                        metadata=metadata_payload or None
+                        metadata=metadata_payload if metadata_payload else {}
                     )
 
             return Response({
@@ -711,7 +672,7 @@ def get_work_vote_records(request, work_id):
                 records.append({
                     'vote_id': row[0],
                     'reader_id': row[1],
-                    'vote_time': row[2].isoformat() if row[2] else None,
+                    'vote_time': row[2].isoformat() if row[2] and hasattr(row[2], 'isoformat') else str(row[2]) if row[2] else None,
                     'count': int(row[3] or 0),
                     'reader_name': row[4] or '匿名读者'
                 })

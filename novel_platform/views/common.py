@@ -157,7 +157,7 @@ CREATE TABLE IF NOT EXISTS user_tickets (
     progress DECIMAL(12,2) NOT NULL DEFAULT 0,
     total_earned INT NOT NULL DEFAULT 0,
     total_spent INT NOT NULL DEFAULT 0,
-    updated_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+    updated_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
     FOREIGN KEY (user_id) REFERENCES users(user_id) ON DELETE CASCADE
 )
 """
@@ -230,19 +230,22 @@ def _get_client_ip(request):
 
 
 def _serialize_extra(extra):
-    if extra is None:
-        return ''
+    if extra is None or extra == '':
+        return '{}'
     if isinstance(extra, (dict, list)):
+        if not extra:  # 空字典或空列表
+            return '{}'
         try:
             return json.dumps(extra, ensure_ascii=False)
         except (TypeError, ValueError):
             return json.dumps({'value': str(extra)}, ensure_ascii=False)
     if isinstance(extra, (str, bytes)):
-        return extra if isinstance(extra, str) else extra.decode('utf-8', errors='ignore')
+        content = extra if isinstance(extra, str) else extra.decode('utf-8', errors='ignore')
+        return content if content.strip() else '{}'
     try:
         return json.dumps(extra, ensure_ascii=False)
     except (TypeError, ValueError):
-        return str(extra)
+        return json.dumps({'value': str(extra)}, ensure_ascii=False)
 
 
 def _ensure_work_moderation_record(cursor, work_id):
@@ -537,8 +540,8 @@ def _ensure_user_ticket_wallet(cursor, user_id):
     if cursor.fetchone() is None:
         cursor.execute(
             """
-            INSERT INTO user_tickets (user_id, ticket_balance, progress, total_earned, total_spent)
-            VALUES (%s, 0, 0, 0, 0)
+            INSERT INTO user_tickets (user_id, ticket_balance, progress, total_earned, total_spent, updated_at)
+            VALUES (%s, 0, 0, 0, 0, NOW())
             """,
             [user_id]
         )
@@ -583,9 +586,19 @@ def _record_recommendation_feedback(user_id, work_id, event_type, weight_delta=N
     if normalized_delta <= 0:
         normalized_delta = FEEDBACK_DEFAULT_WEIGHT
 
-    metadata_value = None
-    if metadata not in (None, {}, ''):
-        metadata_value = _serialize_extra(metadata)
+    # 确保 metadata_value 永远是有效的 JSON 字符串，绝不传递 NULL
+    if metadata is None or metadata == '':
+        metadata_value = '{}'
+    elif isinstance(metadata, dict):
+        # 对于字典，直接序列化为 JSON 字符串
+        try:
+            metadata_value = json.dumps(metadata, ensure_ascii=False)
+        except (TypeError, ValueError):
+            metadata_value = '{}'
+    else:
+        # 对于其他类型，使用 _serialize_extra 处理
+        serialized = _serialize_extra(metadata)
+        metadata_value = serialized if serialized is not None and serialized.strip() else '{}'
 
     _ensure_recommendation_feedback_table()
 
@@ -725,7 +738,7 @@ def _serialize_work_row(row):
         'read_count': int(row[7] or 0),
         'collect_count': int(row[8] or 0),
         'vote_count': int(row[9] or 0),
-        'update_time': row[10].isoformat() if row[10] else None,
+        'update_time': row[10].isoformat() if row[10] and hasattr(row[10], 'isoformat') else str(row[10]) if row[10] else None,
         'author_name': row[11] or '',
     }
     work['rating'] = None
@@ -797,7 +810,7 @@ def _fetch_user_search_history(user_id, limit=20):
             seen_keywords.add(normalized_keyword.lower())
             history.append({
                 'keyword': keyword,
-                'search_time': search_time.isoformat() if search_time else None,
+                'search_time': search_time.isoformat() if search_time and hasattr(search_time, 'isoformat') else str(search_time) if search_time else None,
                 'search_type': int(search_type or 1),
             })
         return history

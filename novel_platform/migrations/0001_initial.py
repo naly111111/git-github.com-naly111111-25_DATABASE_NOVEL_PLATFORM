@@ -217,6 +217,8 @@ class Migration(migrations.Migration):
                 ("vote_count", models.IntegerField(default=0)),
                 ("word_count", models.IntegerField(default=0)),
                 ("chapter_count", models.IntegerField(default=0)),
+                ("unique_readers", models.IntegerField(default=0)),
+                ("total_subscription_income", models.DecimalField(decimal_places=2, default=0, max_digits=12)),
                 ("create_time", models.DateTimeField(auto_now_add=True)),
                 ("update_time", models.DateTimeField(auto_now=True)),
             ],

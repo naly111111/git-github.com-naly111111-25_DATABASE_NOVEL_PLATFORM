@@ -164,8 +164,50 @@ def record_recommendation_feedback(request):
 
 def _get_user_preference_scores(user_id):
     """
-    获取用户偏好分数，结合用户表属性和行为数据
+    获取用户偏好分数，使用存储过程优化计算
     返回: (category_scores, tag_scores, tag_display_map, has_personal_signal)
+    """
+    from .common import (
+        connection, json, FEEDBACK_RETENTION_DAYS,
+        _parse_tags_field, _normalize_tag
+    )
+    
+    category_scores = {}
+    tag_scores = {}
+    tag_display_map = {}
+    has_personal_signal = False
+    
+    with connection.cursor() as cursor:
+        # 使用存储过程计算用户偏好
+        cursor.callproc('sp_calculate_user_preferences', [user_id, 30, '@category_scores', '@tag_scores', '@has_personal_signal'])
+        
+        # 获取存储过程的输出结果
+        cursor.execute("SELECT @category_scores, @tag_scores, @has_personal_signal")
+        result = cursor.fetchone()
+        
+        if result and result[0]:
+            try:
+                category_scores = json.loads(result[0]) if result[0] else {}
+                tag_scores = json.loads(result[1]) if result[1] else {}
+                has_personal_signal = bool(result[2]) if result[2] is not None else False
+                
+                # 构建标签显示映射
+                for tag_key in tag_scores:
+                    tag_display_map[tag_key] = tag_key  # 存储过程中已标准化
+                    
+            except (json.JSONDecodeError, ValueError):
+                # 如果存储过程失败，回退到简化版本
+                category_scores, tag_scores, tag_display_map, has_personal_signal = _get_user_preference_scores_fallback(user_id)
+        else:
+            # 回退到简化版本
+            category_scores, tag_scores, tag_display_map, has_personal_signal = _get_user_preference_scores_fallback(user_id)
+    
+    return category_scores, tag_scores, tag_display_map, has_personal_signal
+
+
+def _get_user_preference_scores_fallback(user_id):
+    """
+    用户偏好计算的回退版本（简化版）
     """
     from .common import (
         connection, json, FEEDBACK_RETENTION_DAYS, 
@@ -181,7 +223,7 @@ def _get_user_preference_scores(user_id):
     has_personal_signal = False
     
     with connection.cursor() as cursor:
-        # 1. 获取用户基本信息
+        # 获取用户基本信息
         cursor.execute("""
             SELECT u.role, u.create_time, r.nickname, r.balance,
                    a.pen_name, a.intro, a.identity_status
@@ -197,20 +239,7 @@ def _get_user_preference_scores(user_id):
             
         role, create_time, nickname, balance, pen_name, author_intro, identity_status = user_info
         
-        # 2. 获取用户行为反馈数据
-        cutoff_time = datetime.utcnow() - timedelta(days=FEEDBACK_RETENTION_DAYS)
-        cursor.execute("""
-            SELECT rf.work_id, rf.event_type, rf.weight, rf.metadata,
-                   w.category_id, w.tags
-            FROM user_recommendation_feedback rf
-            JOIN works w ON rf.work_id = w.work_id
-            WHERE rf.user_id = %s AND rf.event_time >= %s
-            ORDER BY rf.weight DESC
-        """, [user_id, cutoff_time])
-        
-        feedback_data = cursor.fetchall()
-        
-        # 3. 获取用户的收藏、阅读、订阅、投票等行为数据
+        # 获取用户行为数据（简化查询）
         cursor.execute("""
             SELECT 
                 c.work_id, w.category_id, w.tags, 'collection' as action_type,
@@ -246,32 +275,10 @@ def _get_user_preference_scores(user_id):
         
         behavior_data = cursor.fetchall()
         
-        # 4. 获取用户的搜索历史作为兴趣参考
-        cursor.execute("""
-            SELECT keyword, search_type
-            FROM search_records
-            WHERE reader_id = %s
-            ORDER BY search_time DESC
-            LIMIT 20
-        """, [user_id])
-        
-        search_history = cursor.fetchall()
-        
-    # 5. 计算分类偏好分数
-    all_data = list(feedback_data) + list(behavior_data)
-    
-    for work_id, category_id, tags_field, *rest in all_data:
+    # 计算偏好分数
+    for work_id, category_id, tags_field, action_type, weight, action_time in behavior_data:
         if not category_id:
             continue
-            
-        # 处理不同数据格式
-        if len(rest) >= 4 and rest[0] in (FEEDBACK_EVENT_COLLECT, FEEDBACK_EVENT_READ, FEEDBACK_EVENT_SUBSCRIBE, FEEDBACK_EVENT_VOTE):
-            # 反馈数据格式
-            event_type, weight, metadata = rest[0], rest[1], rest[2]
-        else:
-            # 行为数据格式
-            action_type, weight, action_time = rest[0], rest[1], rest[2]
-            event_type = action_type
             
         if weight > 0:
             category_scores[category_id] = category_scores.get(category_id, 0) + weight
@@ -285,26 +292,11 @@ def _get_user_preference_scores(user_id):
                     tag_scores[normalized_tag] = tag_scores.get(normalized_tag, 0) + weight
                     tag_display_map[normalized_tag] = tag
     
-    # 6. 基于用户角色和属性调整偏好
-    if role == 2:  # 作者
-        # 作者可能更关注创作相关的分类
-        if identity_status == 1:  # 已认证作者
-            has_personal_signal = True
+    # 基于用户角色调整偏好
+    if role == 2 and identity_status == 1:  # 已认证作者
+        has_personal_signal = True
     
-    # 7. 基于搜索历史增强偏好
-    for keyword, search_type in search_history:
-        keyword_lower = keyword.lower()
-        
-        # 检查关键词是否匹配标签
-        for tag_key in tag_scores:
-            if keyword_lower in tag_key or tag_key in keyword_lower:
-                tag_scores[tag_key] = tag_scores.get(tag_key, 0) + 0.5
-        
-        # 搜索类型调整
-        if search_type == 1:  # 作品搜索
-            has_personal_signal = True
-    
-    # 8. 归一化分数
+    # 归一化分数
     max_category_score = max(category_scores.values()) if category_scores else 1
     max_tag_score = max(tag_scores.values()) if tag_scores else 1
     

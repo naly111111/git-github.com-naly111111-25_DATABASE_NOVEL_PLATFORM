@@ -320,3 +320,124 @@ class RankingDetail(models.Model):
     class Meta:
         db_table = 'ranking_details'
         unique_together = ('ranking_id', 'work_id', 'stat_date')
+
+
+# 用户推荐反馈表（用于推荐系统优化）
+class UserRecommendationFeedback(models.Model):
+    feedback_id = models.BigAutoField(primary_key=True)
+    user_id = models.BigIntegerField()
+    work_id = models.BigIntegerField()
+    event_type = models.SmallIntegerField()  # 1=查看, 2=收藏, 3=投票, 4=订阅
+    weight = models.DecimalField(max_digits=10, decimal_places=4, default=1.0)
+    event_time = models.DateTimeField(auto_now_add=True)
+    metadata = models.JSONField(default=dict, blank=True)
+
+    class Meta:
+        db_table = 'user_recommendation_feedback'
+        unique_together = ('user_id', 'work_id', 'event_type')
+        indexes = [
+            models.Index(fields=['user_id', 'event_time']),
+            models.Index(fields=['user_id', 'event_type', 'event_time']),
+        ]
+
+
+# 评论点赞表
+class CommentLike(models.Model):
+    like_id = models.BigAutoField(primary_key=True)
+    comment_id = models.BigIntegerField()
+    reader_id = models.BigIntegerField()
+    like_time = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        db_table = 'comment_likes'
+        unique_together = ('comment_id', 'reader_id')
+        indexes = [
+            models.Index(fields=['comment_id']),
+            models.Index(fields=['reader_id']),
+        ]
+
+
+# 搜索记录表
+class SearchRecord(models.Model):
+    search_id = models.BigAutoField(primary_key=True)
+    reader_id = models.BigIntegerField()
+    keyword = models.CharField(max_length=100)
+    search_time = models.DateTimeField(auto_now_add=True)
+    search_type = models.SmallIntegerField(default=1)  # 1=作品搜索，2=作者搜索，3=标签搜索
+    click_work_id = models.BigIntegerField(null=True, blank=True)
+
+    class Meta:
+        db_table = 'search_records'
+        indexes = [
+            models.Index(fields=['reader_id', 'search_time']),
+        ]
+
+
+# 积分交易记录表
+class PointTransaction(models.Model):
+    transaction_id = models.BigAutoField(primary_key=True)
+    user_id = models.BigIntegerField()
+    transaction_type = models.CharField(max_length=50)
+    amount = models.DecimalField(max_digits=12, decimal_places=2)
+    description = models.CharField(max_length=255, blank=True)
+    create_time = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        db_table = 'point_transactions'
+        indexes = [
+            models.Index(fields=['user_id', 'create_time']),
+        ]
+
+
+# 用户积分表
+class UserTicket(models.Model):
+    user_id = models.BigIntegerField(primary_key=True)
+    ticket_balance = models.IntegerField(default=0)
+    progress = models.DecimalField(max_digits=12, decimal_places=2, default=0)
+    total_earned = models.IntegerField(default=0)
+    total_spent = models.IntegerField(default=0)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        db_table = 'user_tickets'
+
+
+# 用户行为分析表
+class UserBehaviorAnalysis(models.Model):
+    analysis_id = models.BigAutoField(primary_key=True)
+    user_id = models.BigIntegerField()
+    analysis_date = models.DateField()
+    active_days = models.IntegerField(default=0)
+    total_actions = models.IntegerField(default=0)
+    reading_frequency = models.DecimalField(max_digits=5, decimal_places=2, default=0)
+    preferred_category = models.IntegerField(null=True, blank=True)
+    created_at = models.DateTimeField(auto_now_add=True)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        db_table = 'user_behavior_analysis'
+        indexes = [
+            models.Index(fields=['user_id', 'analysis_date']),
+            models.Index(fields=['analysis_date']),
+        ]
+
+
+# 维护任务计划表
+class MaintenanceSchedule(models.Model):
+    task_id = models.AutoField(primary_key=True)
+    task_name = models.CharField(max_length=100)
+    task_type = models.CharField(max_length=10, choices=[
+        ('daily', '每日'),
+        ('weekly', '每周'), 
+        ('monthly', '每月'),
+    ])
+    procedure_name = models.CharField(max_length=100)
+    is_active = models.BooleanField(default=True)
+    last_run = models.DateTimeField(null=True, blank=True)
+    next_run = models.DateTimeField(null=True, blank=True)
+    description = models.TextField(blank=True)
+    created_at = models.DateTimeField(auto_now_add=True)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        db_table = 'maintenance_schedule'

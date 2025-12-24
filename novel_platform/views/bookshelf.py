@@ -70,26 +70,13 @@ def add_to_bookshelf(request):
             if cursor.fetchone():
                 return Response({'success': False, 'error': '已收藏该作品'})
             
-            # 添加收藏
+            # 添加收藏（触发器会自动更新collect_count并记录用户行为）
             cursor.execute("""
                 INSERT INTO collections (reader_id, work_id, collect_time)
                 VALUES (%s, %s, NOW())
             """, [user_id, work_id])
  
-            cursor.execute(
-                "UPDATE works SET collect_count = COALESCE(collect_count, 0) + 1 WHERE work_id = %s",
-                [work_id]
-            )
- 
-            _record_user_action(
-                user_id,
-                'add_to_bookshelf',
-                USER_ACTION_TARGET_BOOKSHELF,
-                work_id,
-                detail='收藏作品到书架',
-                request=request
-            )
-
+            # 用户行为日志由触发器tr_collection_insert自动记录
             _record_recommendation_feedback(
                 user_id,
                 work_id,
@@ -119,16 +106,11 @@ def remove_from_bookshelf(request, work_id):
             if not cursor.fetchone():
                 return Response({'success': False, 'error': '未收藏该作品'})
             
-            # 移除收藏
+            # 移除收藏（触发器会自动更新collect_count）
             cursor.execute("""
                 DELETE FROM collections 
                 WHERE reader_id = %s AND work_id = %s
             """, [user_id, work_id])
- 
-            cursor.execute(
-                "UPDATE works SET collect_count = GREATEST(COALESCE(collect_count, 0) - 1, 0) WHERE work_id = %s",
-                [work_id]
-            )
  
             _record_user_action(
                 user_id,

@@ -1,14 +1,13 @@
+from django.db import connection
+from rest_framework.decorators import api_view, permission_classes
+from rest_framework.permissions import IsAuthenticated
+from rest_framework.response import Response
+from rest_framework import status
+from django.utils import timezone
+from datetime import datetime
+import json
+from django.utils.dateparse import parse_datetime
 from .common import (
-    connection,
-    api_view,
-    permission_classes,
-    IsAuthenticated,
-    Response,
-    status,
-    timezone,
-    datetime,
-    json,
-    parse_datetime,
     ADMIN_ROLE,
     USER_PERMISSION_FIELDS,
     USER_PERMISSION_LABELS,
@@ -125,8 +124,8 @@ def admin_list_users(request):
                 'username': row[1],
                 'role': row[2],
                 'status': row[3],
-                'create_time': row[4].isoformat() if row[4] else None,
-                'last_login_time': row[5].isoformat() if row[5] else None,
+                'create_time': row[4].isoformat() if row[4] and hasattr(row[4], 'isoformat') else str(row[4]) if row[4] else None,
+                'last_login_time': row[5].isoformat() if row[5] and hasattr(row[5], 'isoformat') else str(row[5]) if row[5] else None,
                 'email': row[6],
                 'phone': row[7],
                 'permissions': {
@@ -302,8 +301,8 @@ def admin_list_works(request):
                 'work_id': row[0],
                 'title': row[1],
                 'status': row[2],
-                'create_time': row[3].isoformat() if row[3] else None,
-                'update_time': row[4].isoformat() if row[4] else None,
+                'create_time': row[3].isoformat() if row[3] and hasattr(row[3], 'isoformat') else str(row[3]) if row[3] else None,
+                'update_time': row[4].isoformat() if row[4] and hasattr(row[4], 'isoformat') else str(row[4]) if row[4] else None,
                 'author_id': row[5],
                 'author_name': row[6],
                 'moderation': {

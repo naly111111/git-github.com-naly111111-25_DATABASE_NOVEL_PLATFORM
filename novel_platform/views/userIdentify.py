@@ -118,7 +118,7 @@ def user_register(request):
                     VALUES (%s, %s, '', 0, 0)
                 """, [user_id, real_name])
 
-            _ensure_user_permission_record(cursor, user_id)
+            # User permissions are automatically created by tr_user_insert trigger
             
             return JsonResponse({'success': True, 'message': '注册成功'})
             
@@ -230,7 +230,7 @@ def admin_register(request):
                 [admin_id, display_name]
             )
 
-            _ensure_user_permission_record(cursor, admin_id)
+            # User permissions are automatically created by tr_user_insert trigger
 
         detail = f"管理员账号注册：用户名={username}"
         _record_admin_action(admin_id, ADMIN_ACTION_TARGET_SYSTEM, admin_id, 'admin_register', detail, request=request, extra={'username': username})
@@ -276,7 +276,7 @@ def admin_login(request):
             cursor.execute("UPDATE users SET last_login_time = NOW() WHERE user_id = %s", [row[0]])
 
         token = generate_token(row[0], row[3])
-        _record_admin_action(row[0], ADMIN_ACTION_TARGET_SYSTEM, row[0], 'admin_login', '管理员登录成功', request=request)
+        _record_admin_action(row[0], ADMIN_ACTION_TARGET_SYSTEM, row[0], 'admin_login', '管理员登录成功', request=request, extra={})
         return JsonResponse({
             'success': True,
             'token': token,

@@ -117,10 +117,7 @@ def subscribe_chapter(request, work_id, chapter_id):
                     [user_id, cost_decimal, f'订阅章节 {chapter_id}']
                 )
 
-                cursor.execute(
-                    "UPDATE authors SET total_income = COALESCE(total_income, 0) + %s WHERE author_id = %s",
-                    [cost_decimal, author_id]
-                )
+                # Author income and work subscription income are automatically updated by tr_subscription_insert trigger
 
                 _ensure_user_ticket_wallet(cursor, user_id)
                 cursor.execute(
@@ -192,21 +189,7 @@ def subscribe_chapter(request, work_id, chapter_id):
             if ticket_reward > 0:
                 success_message += f'，获得 {ticket_reward} 张月票'
 
-            detail = f"订阅章节 {chapter_id}"
-            _record_user_action(
-                user_id,
-                'subscribe_chapter',
-                USER_ACTION_TARGET_SUBSCRIPTION,
-                chapter_id,
-                detail=detail,
-                request=request,
-                extra={
-                    'work_id': work_id,
-                    'cost': cost,
-                    'ticket_reward': ticket_reward
-                }
-            )
-
+            # 用户行为日志由触发器tr_subscription_insert自动记录
             _record_recommendation_feedback(
                 user_id,
                 work_id,
@@ -387,11 +370,7 @@ def vote_work(request, work_id):
                     VALUES (%s, %s, 1, NOW(), %s)
                 """, [user_id, work_id, ticket_count])
 
-                cursor.execute("""
-                    UPDATE works 
-                    SET vote_count = COALESCE(vote_count, 0) + %s
-                    WHERE work_id = %s
-                """, [ticket_count, work_id])
+                # Vote count is automatically updated by tr_vote_insert trigger
 
                 cursor.execute("COMMIT")
             except Exception as e:
