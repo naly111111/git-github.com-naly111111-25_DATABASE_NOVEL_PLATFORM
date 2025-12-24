@@ -94,26 +94,15 @@ docs/_build/
 .cache/
 
 # Certificates and keys (if they shouldn't be in repo)
-*.pem
-*.key
-*.crt
-*.p12
-certs/
 
 report
 
 # test_product_tools
-backup_before_rebuild.json
-delete_all_tables.py
-import_initial_data.py
 init_cloud_database.bat
 init_database.sql
 rebuild_database.bat
-rebuild_cloud_database.bat
-start_all.bat
 start_backend_debug.bat
-start_frontend.bat
-start_backend.bat
-test_huawei_db.py
 
 .chrome-debug
+
+.report
